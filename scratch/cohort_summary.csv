@@ -1,0 +1,9 @@
+Disease Outcome,P1 Prevalent Excl,P1 Competing Death,P1 Lost to FU,P1 Evaluable N,P1 Events,P1 Rate %,P3 Prevalent Excl,P3 Competing Death,P3 Lost to FU,P3 Evaluable N,P3 Events,P3 Rate %,P3 Lipid Eval N,P3 Lipid Events,P3 Lipid Rate %
+Cardiovascular Disease (CVD),219,216,16,3983,369,9.26%,409,256,3,2595,398,15.34%,2414,372,15.41%
+Coronary Heart Disease (ANYCHD),194,249,16,3975,379,9.53%,360,307,3,2593,410,15.81%,2410,378,15.68%
+Hard MI / Fatal CHD (MI_FCHD),86,272,16,4060,212,5.22%,158,368,4,2733,271,9.92%,2536,242,9.54%
+Hospitalized MI (HOSPMI),86,336,16,3996,129,3.23%,158,458,4,2643,161,6.09%,2460,147,5.98%
+Angina Pectoris (ANGINA),147,337,16,3934,224,5.69%,260,466,3,2534,219,8.64%,2361,208,8.81%
+Stroke (STROKE),32,363,16,4023,111,2.76%,69,501,3,2690,176,6.54%,2505,163,6.51%
+Hypertension (HYPERTEN),1431,133,11,2859,1094,38.27%,1955,112,0,1196,413,34.53%,1118,392,35.06%
+All-Cause Mortality (DEATH),0,0,0,4434,429,9.68%,0,0,0,3263,629,19.28%,3026,571,18.87%

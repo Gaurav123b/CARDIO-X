@@ -1,0 +1,7 @@
+disease,display_name,cohort_train_n,train_events,train_prevalence_pct,cohort_test_n,test_events,test_prevalence_pct,n_features,threshold,cv_roc_auc,test_roc_auc,test_pr_auc,test_brier,test_bss,test_cal_slope,test_cal_intercept,test_ece,test_sensitivity,test_specificity,test_precision,test_f1,test_f2
+ANYCHD,Coronary Heart Disease (ANYCHD),1928,302,15.66,482,76,15.77,16,0.115,0.721,0.6793,0.3067,0.1252,0.0572,0.8033,-0.3153,0.0284,0.7763,0.4187,0.2,0.3181,0.4925
+STROKE,Stroke (Cerebrovascular Accident),2004,130,6.49,501,33,6.59,16,0.07,0.7947,0.7438,0.2191,0.0563,0.085,0.8489,-0.288,0.0049,0.6364,0.735,0.1448,0.236,0.3791
+HOSPMI,Hospitalized Myocardial Infarction (HOSPMI),1968,118,6.0,492,29,5.89,16,0.055,0.7298,0.8262,0.1754,0.0519,0.0652,1.3342,0.8064,0.0198,0.8276,0.6263,0.1218,0.2124,0.3834
+MI_FCHD,Fatal CHD / Hard MI (MI_FCHD),2028,194,9.57,508,48,9.45,16,0.09,0.7741,0.7427,0.2338,0.0798,0.0668,0.8801,-0.3145,0.0251,0.6875,0.6087,0.1549,0.2529,0.4074
+ANGINA,Angina Pectoris (ANGINA),1888,166,8.79,473,42,8.88,16,0.075,0.638,0.6282,0.12,0.0801,0.01,0.8455,-0.3466,0.004,0.7857,0.3968,0.1126,0.197,0.3579
+HYPERTEN,Incident Hypertension (HYPERTEN),894,313,35.01,224,79,35.27,15,0.155,0.7505,0.7886,0.6642,0.1766,0.2263,1.1893,-0.021,0.0619,0.9747,0.2621,0.4185,0.5856,0.77

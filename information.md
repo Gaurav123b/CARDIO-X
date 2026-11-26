@@ -23,6 +23,9 @@
 11. [Verification & Automated Test Suite (`tests/`)](#11-verification--automated-test-suite-tests)
 12. [Frequently Asked Questions & Prompt-Learning Guide](#12-frequently-asked-questions--prompt-learning-guide)
 13. [Command-to-Report Mapping & Generated Deliverables Catalog](#13-command-to-report-mapping--generated-deliverables-catalog)
+14. [Phase 5A: Logistic Regression Baseline Model (`src/logistic_regression.py`)](#14-phase-5a-logistic-regression-baseline-model-srclogistic_regressionpy)
+15. [Phase 5B: Random Forest Classifier (`src/random_forest.py`)](#15-phase-5b-random-forest-classifier-srcrandom_forestpy)
+16. [Phase 5 Baseline Model Benchmark & Comparative Findings](#16-phase-5-baseline-model-benchmark--comparative-findings)
 
 ---
 
@@ -128,7 +131,13 @@ python src/eda.py
 # 4. Run Preprocessing Pipeline & Stratified Train/Test Partitioning
 python src/preprocessing.py
 
-# 5. Run the Complete Automated Test Suite (25 Tests)
+# 5. Run Phase 5A Logistic Regression Baseline Model
+python src/logistic_regression.py
+
+# 6. Run Phase 5B Random Forest Classifier Baseline Model
+python src/random_forest.py
+
+# 7. Run the Complete Automated Test Suite (49 Tests)
 pytest tests/
 ```
 
@@ -140,7 +149,9 @@ pytest tests/
 | **2. Data Quality** | `python src/data_quality.py` | Complete tabular audits of missingness, descriptive stats, and longitudinal completeness. | 1. `reports/data_quality/data_quality_summary.md`<br>2. `reports/data_quality/missing_values.csv`<br>3. `reports/data_quality/descriptive_statistics.csv`<br>4. `reports/data_quality/dataset_overview.csv` |
 | **3. EDA** | `python src/eda.py` | 7 publication-quality visual charts + detailed statistical summary markdown report. | 1. `reports/figures/fig01_distributions_key_biomarkers.png`<br>2. `reports/figures/fig02_missingness_by_period.png`<br>3. `reports/figures/fig03_correlation_matrix_baseline.png`<br>4. `reports/figures/fig04_correlation_lipid_panel_period3.png`<br>5. `reports/figures/fig05_longitudinal_trajectories.png`<br>6. `reports/figures/fig06_engineered_clinical_features.png`<br>7. `reports/figures/fig07_outcome_prevalence_comparison.png`<br>8. `reports/eda_summary.md` |
 | **4. Preprocessing** | `python src/preprocessing.py` | Cohort flow attrition tables, target distribution validation, collinearity check, and stratified splits. | 1. Terminal stdout logging flow counts<br>2. `reports/preprocessing_design.md`<br>3. In-memory train/test arrays ready for modeling |
-| **5. Testing** | `pytest tests/` | Automated assertion results for 25 tests verifying all mathematical rules, shapes, and isolation. | CLI test report (Green / Passed) |
+| **5. Phase 5A (Logistic Reg)** | `python src/logistic_regression.py` | Balanced baseline classifier pipeline, test-set evaluation metrics, predictions, probabilities, and 4 diagnostic figures. | 1. `models/logistic_regression_baseline.joblib`<br>2. `reports/logistic_regression_metrics.csv`<br>3. `reports/figures/fig08_lr_confusion_matrix.png`<br>4. `reports/figures/fig09_lr_roc_curve.png`<br>5. `reports/figures/fig10_lr_precision_recall_curve.png`<br>6. `reports/figures/fig11_lr_calibration_curve.png` |
+| **6. Phase 5B (Random Forest)** | `python src/random_forest.py` | Tree ensemble pipeline (`balanced_subsample`), Gini feature importances, evaluation metrics, predictions, and 5 diagnostic figures. | 1. `models/random_forest_baseline.joblib`<br>2. `reports/random_forest_metrics.csv`<br>3. `reports/random_forest_feature_importances.csv`<br>4. `reports/figures/fig12_rf_confusion_matrix.png`<br>5. `reports/figures/fig13_rf_roc_curve.png`<br>6. `reports/figures/fig14_rf_precision_recall_curve.png`<br>7. `reports/figures/fig15_rf_calibration_curve.png`<br>8. `reports/figures/fig16_rf_feature_importances.png` |
+| **7. Testing** | `pytest tests/` | Automated assertion results for 49 tests verifying mathematical rules, leakage prevention, persistence, and classification pipelines. | CLI test report (Green / 49 Passed) |
 
 ---
 
@@ -628,4 +639,378 @@ jupyter notebook notebooks/01_exploratory_data_analysis.ipynb
   - Interactive browser UI displaying live execution cells, formatted tables, and inline plots.
 - **How to view the results:**
   - Run the command, open the generated local URL (e.g., `http://localhost:8888/?token=...`) in any web browser, and execute cells sequentially.
+
+---
+
+## 14. Phase 5A: Logistic Regression Baseline Model (`src/logistic_regression.py`)
+
+### Clinical Rationale & Role as Linear Benchmark
+Logistic Regression serves as the fundamental clinical benchmark for 10-year cardiovascular risk assessment (analogous to classical Framingham risk score point systems). It provides full transparency, interpretable coefficients, and establishes the linear performance floor on the identical cohort and held-out test split.
+
+### Model Architecture & Scikit-Learn Pipeline
+- **Feature Set:** `standard_bp` (14 features: `AGE`, `TOTCHOL`, `SYSBP`, `DIABP`, `CIGPDAY`, `BMI`, `HEARTRTE`, `GLUCOSE`, `SEX`, `CURSMOKE`, `DIABETES`, `BPMEDS`, `PREVHYP`, `educ`). Collinear derived features (`PULSE_PRESSURE`, `MAP`) are excluded to avoid multicollinearity and numerical instability during matrix inversion.
+- **Continuous Transformations:** `SimpleImputer(strategy='median')` followed by `RobustScaler()` to safeguard against clinical outliers.
+- **Categorical Transformations:** `SimpleImputer(strategy='most_frequent')` for binary and ordinal indicators.
+- **Classification Estimator:** `LogisticRegression(class_weight='balanced', random_state=42, max_iter=1000, solver='lbfgs')`.
+- **Zero-Leakage Enforcement:** All imputation statistics and robust scaling quantiles are computed strictly from the training cohort ($N = 3,186$). The test partition ($N = 797$) is transformed downstream without updating pipeline parameters.
+
+### Evaluation Metrics on Untouched Test Partition ($N = 797$)
+
+| Metric | Calculated Test Value | Clinical Interpretation |
+| :--- | :--- | :--- |
+| **Accuracy** | `0.6888` (68.88%) | Balanced overall accuracy under balanced weighting. |
+| **Sensitivity (Recall)** | `0.7027` (70.27%) | Detects **52 out of 74** incident CVD cases within 10 years. Prioritizes primary-prevention screening sensitivity. |
+| **Specificity** | `0.6874` (68.74%) | Correctly identifies **497 out of 723** disease-free participants. |
+| **Precision (PPV)** | `0.1871` (18.71%) | Of 278 patients flagged high-risk, 52 develop incident CVD (reflecting 9.28% baseline prevalence). |
+| **Negative Predictive Value (NPV)** | `0.9576` (95.76%) | Exceptionally strong rule-out reassurance: a negative result has a 95.8% disease-free probability. |
+| **F1-Score** | `0.2955` | Harmonic balance between sensitivity and PPV. |
+| **ROC-AUC** | `0.7648` | Strong overall discrimination across all potential classification thresholds. |
+| **PR-AUC** | `0.2424` | 2.6x improvement over the uninformative baseline event prevalence of $0.0928$. |
+| **Brier Score** | `0.1955` | Mean squared error of predicted probabilities. |
+
+### Confusion Matrix ($N = 797$, Threshold = $0.5$)
+- **True Negatives (TN):** `497`
+- **False Positives (FP):** `226`
+- **False Negatives (FN):** `22`
+- **True Positives (TP):** `52`
+
+### Generated Deliverables & Visualizations
+1. Model Artifact: `models/logistic_regression_baseline.joblib`
+2. Metrics Table: `reports/logistic_regression_metrics.csv`
+3. Patient Predictions: `reports/logistic_regression_predictions.csv`
+4. Predicted Probabilities: `reports/logistic_regression_predicted_probabilities.csv`
+5. Classification Summary: `reports/logistic_regression_classification_report.md`
+6. Diagnostic Plots:
+   - `reports/figures/fig08_lr_confusion_matrix.png`
+   - `reports/figures/fig09_lr_roc_curve.png`
+   - `reports/figures/fig10_lr_precision_recall_curve.png`
+   - `reports/figures/fig11_lr_calibration_curve.png`
+
+---
+
+## 15. Phase 5B: Random Forest Classifier (`src/random_forest.py`)
+
+### Clinical Rationale & Non-Linear Ensemble Architecture
+The Random Forest Classifier captures non-linear interactions and threshold effects (e.g. accelerating cardiovascular risk when both age and systolic blood pressure are concurrently elevated) without assuming Gaussian distributions or linear separability.
+
+### Model Architecture & Tree-Appropriate Pipeline
+- **Feature Set:** `combined_tree` (16 features: `AGE`, `TOTCHOL`, `SYSBP`, `DIABP`, `PULSE_PRESSURE`, `MAP`, `CIGPDAY`, `BMI`, `HEARTRTE`, `GLUCOSE`, `SEX`, `CURSMOKE`, `DIABETES`, `BPMEDS`, `PREVHYP`, `educ`). Because decision trees split along orthogonal single-feature thresholds without matrix inversion, inclusion of both standard blood pressures and derived hemodynamic parameters is statistically valid and clinically informative.
+- **Continuous Transformations:** `SimpleImputer(strategy='median')` with **no feature scaling**, preserving exact clinical units and monotonic split invariance.
+- **Categorical Transformations:** `SimpleImputer(strategy='most_frequent')`.
+- **Classification Estimator:** `RandomForestClassifier(n_estimators=200, max_depth=None, class_weight='balanced_subsample', random_state=42, n_jobs=-1)`.
+- **Zero-Leakage Enforcement:** Preprocessing pipelines and tree ensemble splitting fit exclusively on the training partition ($N = 3,186$).
+
+### Evaluation Metrics on Untouched Test Partition ($N = 797$)
+
+| Metric | Calculated Test Value | Clinical Interpretation |
+| :--- | :--- | :--- |
+| **Accuracy** | `0.9084` (90.84%) | High raw classification accuracy on held-out test data. |
+| **Sensitivity (Recall)** | `0.0405` (4.05%) | Identifies **3 out of 74** incident cases at default $p \ge 0.5$ threshold due to conservative tree probability voting. |
+| **Specificity** | `0.9972` (99.72%) | Correctly classifies **721 out of 723** disease-free controls with minimal false alarms ($FP = 2$). |
+| **Precision (PPV)** | `0.6000` (60.00%) | When flagged high-risk, 3 out of 5 patients experienced confirmed incident events (3.2x higher PPV than Logistic Regression). |
+| **Negative Predictive Value (NPV)** | `0.9104` (91.04%) | Strong baseline rule-out safety. |
+| **F1-Score** | `0.0759` | Depressed by low default-threshold recall. |
+| **ROC-AUC** | `0.7206` | Demonstrates solid rank-ordering capacity across continuous probabilities. |
+| **PR-AUC** | `0.2223` | Substantially exceeds random baseline prevalence ($0.0928$). |
+| **Brier Score** | `0.0808` | Modest 4.04% relative skill improvement over constant-prevalence null baseline (0.0842). Logistic calibration slope ($\beta = 0.5159$, 95% CI: $[0.30, 0.73]$) significantly below 1.0 indicates predictions are **too extreme / over-dispersed** (probabilities in tails deviate too far from the mean) requiring post-hoc shrinkage, rather than compression. Calibration-in-the-large is near-zero ($\text{CITL} = -0.0061$, 95% CI: $[-0.2606, +0.2483]$). Due to only 74 test events, calibration estimates carry substantial sampling uncertainty. |
+
+### Confusion Matrix ($N = 797$, Threshold = $0.5$)
+- **True Negatives (TN):** `721`
+- **False Positives (FP):** `2`
+- **False Negatives (FN):** `71`
+- **True Positives (TP):** `3`
+
+### Clinical Biomarker Gini Importances
+
+| Feature | Gini Importance | Clinical Role |
+| :--- | :--- | :--- |
+| **`AGE`** | `12.49%` | Primary determinant of vascular aging and cardiovascular risk. |
+| **`SYSBP`** | `10.07%` | Direct indicator of arterial wall tension and endothelial stress. |
+| **`BMI`** | `10.03%` | Key metabolic factor governing adiposity and insulin resistance. |
+| **`TOTCHOL`** | `9.79%` | Circulating atherogenic lipid substrate. |
+| **`MAP`** | `9.65%` | Derived organ perfusion pressure. |
+| **`PULSE_PRESSURE`** | `9.45%` | Hemodynamic marker of large-artery stiffness and compliance. |
+| **`GLUCOSE`** | `8.06%` | Glycemic control marker and diabetic cardiovascular risk accelerant. |
+| **`HEARTRTE`** | `7.43%` | Resting autonomic and sympathetic vascular tone. |
+| **`DIABP`** | `7.23%` | Peripheral vascular resistance. |
+| **`CIGPDAY`** | `4.23%` | Dose-dependent endothelial toxicity and thrombotic risk from tobacco. |
+| **`SEX`** | `4.21%` | Biological sex cardiovascular risk disparity. |
+| **`PREVHYP`** | `2.80%` | History of clinically diagnosed hypertension. |
+| **`educ`** | `2.54%` | Socioeconomic and health-literacy covariate. |
+| **`CURSMOKE`** | `0.91%` | Current smoking status. |
+| **`BPMEDS`** | `0.70%` | Baseline antihypertensive pharmacotherapy. |
+| **`DIABETES`** | `0.43%` | Diagnosed baseline diabetes status. |
+
+### Generated Deliverables & Visualizations
+1. Model Artifact (Combined Baseline): `models/random_forest_baseline.joblib` (10.2 MB)
+2. Model Artifact (Standard BP Benchmark): `models/random_forest_standard_bp_baseline.joblib` (11.0 MB)
+3. Metrics Tables: `reports/random_forest_metrics.csv` & `reports/random_forest_standard_bp_metrics.csv`
+4. Feature Importance Table: `reports/random_forest_feature_importances.csv`
+5. Patient Predictions: `reports/random_forest_predictions.csv` & `reports/random_forest_standard_bp_predictions.csv`
+6. Predicted Probabilities: `reports/random_forest_predicted_probabilities.csv` & `reports/random_forest_standard_bp_probabilities.csv`
+7. Classification Summary: `reports/random_forest_classification_report.md`
+8. Diagnostic Plots:
+   - `reports/figures/fig12_rf_confusion_matrix.png`
+   - `reports/figures/fig13_rf_roc_curve.png`
+   - `reports/figures/fig14_rf_precision_recall_curve.png`
+   - `reports/figures/fig15_rf_calibration_curve.png`
+   - `reports/figures/fig16_rf_feature_importances.png`
+
+---
+
+## 16. Phase 5 Baseline Model Benchmark & Comparative Findings
+
+### Comprehensive Comparative Benchmark ($N = 797$ Held-Out Test Cohort)
+
+| Evaluation Metric | Phase 5A: Logistic Regression (Balanced) | Phase 5B: Random Forest (Feature-Matched Benchmark) | Phase 5B: Random Forest (Original Baseline) | Clinical Interpretation & Trade-offs |
+| :--- | :--- | :--- | :--- | :--- |
+| **Feature Configuration** | `standard_bp` (14 features) | `standard_bp` (14 features) | `combined_tree` (16 features) | Controlled benchmark on identical 14 predictors |
+| **Data Scaling** | `RobustScaler()` required | No scaling (Tree scale-invariant) | No scaling (Tree scale-invariant) | Simplifies deployment for tree models |
+| **Accuracy** | `0.6888` (68.88%) | **`0.9109`** (91.09%) | `0.9084` (90.84%) | Tree models achieve high overall accuracy |
+| **Sensitivity (Recall at $p \ge 0.5$)** | **`0.7027`** (70.27%, 52/74) | `0.0405` (4.05%, 3/74) | `0.0405` (4.05%, 3/74) | LR balanced weights prioritize screening sensitivity |
+| **Specificity** | `0.6874` (68.74%, 497/723) | **`1.0000`** (100.0%, 723/723) | `0.9972` (99.72%, 721/723) | RF virtually eliminates false positives at $0.5$ |
+| **Precision (PPV)** | `0.1871` (18.71%) | **`1.0000`** (100.0%, 3/3) | `0.6000` (60.00%, 3/5) | High precision for high-probability flags |
+| **Negative Predictive Value (NPV)** | **`0.9576`** (95.76%) | `0.9106` (91.06%) | `0.9104` (91.04%) | Strong rule-out safety across all baselines |
+| **F1-Score** | **`0.2955`** | `0.0779` | `0.0759` | Depressed for RF by unadjusted 0.5 threshold |
+| **ROC-AUC** | **`0.7648`** | `0.7350` | `0.7206` | LR exhibits higher global rank discrimination |
+| **PR-AUC (Average Precision)** | `0.2424` | **`0.2428`** | `0.2223` | Matched 14-feat RF equals LR in precision-recall |
+| **Brier Score (Lower is better)** | `0.1955` | **`0.0793`** | `0.0808` | Modest 4.04% gain vs 0.0842 null baseline |
+| **Confusion Matrix (TN / FP / FN / TP)** | 497 / 226 / 22 / 52 | 723 / 0 / 71 / 3 | 721 / 2 / 71 / 3 | Trade-off: 22 vs 71 false negatives |
+
+### Methodological Insights & Audit Resolutions
+
+1. **Controlled Model Comparison & Feature Set Impact (Issue B):**
+   - The initial comparison between Phase 5A (`standard_bp`, 14 features) and Phase 5B (`combined_tree`, 16 features) was uncontrolled.
+   - When Random Forest was trained on the identical 14 features (`standard_bp`), ROC-AUC improved from `0.7206` to **`0.7350`** and PR-AUC improved from `0.2223` to **`0.2428`** (matching Logistic Regression at `0.2424`).
+   - Adding collinear features (`PULSE_PRESSURE` and `MAP`) degraded tree performance by splitting predictive credit and creating redundant split branches. Both experiments are preserved, with `standard_bp` recognized as the controlled benchmark.
+
+2. **Brier Score & Probability Calibration Reality Check (Issue A):**
+   - Predicting constant training prevalence ($p = 0.0926$) yields a baseline Brier score of **`0.0842`**.
+   - The Random Forest Brier score of **`0.0808`** represents an absolute improvement of `0.0034` (a modest **`4.04%`** relative improvement, $BSS = 4.08\%$).
+   - Standard logistic calibration model:
+     - **Calibration-in-the-large (CITL, slope fixed to 1.0):** $\text{logit}(P(Y=1)) = \text{CITL} + \text{logit}(\hat{p})$.
+       - Positive CITL indicates overall risk underestimation; negative CITL indicates overall risk overestimation.
+       - **Logistic Regression (Balanced):** $\text{CITL} = \mathbf{-2.3149}$ ($95\%\text{ CI: } [-2.5724, -2.0574]$), reflecting severe overall risk overestimation ($\bar{p} = 39.70\%$ vs $\bar{y} = 9.28\%$) due to `class_weight='balanced'`.
+       - **Random Forest Benchmark (`standard_bp`):** $\text{CITL} = \mathbf{+0.0251}$ ($95\%\text{ CI: } [-0.2291, +0.2793]$), with mean predicted risk ($9.10\%$) closely tracking observed prevalence ($9.28\%$).
+       - **Random Forest Baseline (`combined_tree`):** $\text{CITL} = \mathbf{-0.0061}$ ($95\%\text{ CI: } [-0.2606, +0.2483]$), demonstrating virtually zero overall systematic calibration bias ($\bar{p} = 9.33\%$).
+     - **Joint Logistic Calibration (unconstrained intercept $\alpha$ and slope $\beta$):** $\text{logit}(P(Y=1)) = \alpha + \beta \cdot \text{logit}(\hat{p})$.
+       - **Logistic Regression:** $\alpha = -2.2299$, $\beta = 0.7998$ ($95\%\text{ CI: } [0.5803, 1.0193]$).
+       - **Random Forest Benchmark (`standard_bp`):** $\alpha = -0.5115$, $\beta = 0.7204$ ($95\%\text{ CI: } [0.4841, 0.9568]$).
+       - **Random Forest Baseline (`combined_tree`):** $\alpha = -0.9611$, $\beta = 0.5159$ ($95\%\text{ CI: } [0.3024, 0.7294]$).
+   - **Corrected Slope Interpretation:** A slope significantly below 1.0 indicates that predictions are **too extreme / over-dispersed** (probabilities in the distribution tails deviate excessively from the base rate and require post-hoc shrinkage toward the mean). Describing $\beta < 1$ as "compression" was a semantic misinterpretation that has been corrected.
+   - **Sampling Uncertainty Disclaimer:** Because the held-out test cohort contains only $74$ incident CVD events ($N = 797$), calibration estimates carry substantial statistical uncertainty (e.g., slope 95% CI is wide).
+   - **Monotonic Calibration & ROC-AUC Invariance:** Applying any univariate monotonic transformation (e.g., standard Platt sigmoid scaling) to the frozen baseline model strictly preserves patient rank-ordering, leaving ROC-AUC identically at **`0.7206`**. The previously reported test ROC-AUC of `0.7469` under `CalibratedClassifierCV(cv=5)` occurred because Scikit-Learn trained an ensemble of 5 separate fold models (1,000 trees total) and averaged their outputs across folds.
+
+3. **Low Recall & Training-Set Threshold Selection Rule:**
+   - Evaluating Random Forest at the arbitrary threshold of $0.50$ ignores the low prior prevalence ($9.28\%$), resulting in only $4.05\%$ recall.
+   - Using Stratified 5-Fold Cross-Validation strictly on the training partition ($N = 3,186$), threshold tuning demonstrates:
+     - **Optimal F1 Threshold ($p = 0.18$):** Achieves $\text{CV F1} = 0.3095$; detects 31 of 74 test events ($\text{Test Recall} = 41.89\%$, $\text{Test F1} = 0.3085$).
+     - **Optimal F2 Threshold ($p = 0.08$, weighting recall 2x for screening):** Achieves $\text{CV F2} = 0.4553$ and $\text{CV Recall} = 74.92\%$. Applying this threshold to the test set achieves **`72.97%` recall** (54 of 74 cases caught) with **`60.17%` specificity**, surpassing Logistic Regression ($70.27\%$).
+   - Threshold selection must always be fit using training CV only, never on test labels.
+
+4. **Blood-Pressure Feature Redundancy & Rank-2 Verification (Issue C):**
+   - The mathematical identities $PULSE\_PRESSURE = SYSBP - DIABP$ and $MAP = DIABP + \frac{1}{3}PULSE\_PRESSURE$ are verified with zero discrepancy across all records.
+   - The 4 features have a matrix rank of **2**, consuming $36.40\%$ total Gini share across correlated proxies and diluting individual importance.
+
+5. **Feature Importance Interpretation & Limitations (Issue D):**
+   - Gini importance (MDI) sums to $1.000000$ but is biased toward continuous high-cardinality predictors.
+   - Permutation importance on training data reveals that **`CIGPDAY` is the #2 predictor** (ROC-AUC drop $+0.00323$), whereas Gini ranked it #10 ($4.23\%$).
+   - Collinear blood pressure features mask each other in single-feature permutation importance.
+   - Feature importances represent model-specific associations, not clinical causality.
+
+6. **Completion of Phase 5C & Preparedness for Phase 5D:**
+   - Linear (Logistic Regression), bagging ensemble (Random Forest), and gradient boosted decision tree (XGBoost) baselines are fully implemented, verified, and compared under zero data leakage on identical 14 predictors. CARDIO-X is positioned for advanced regularized linear modeling (ElasticNet) in Phase 5D.
+
+---
+
+## 17. Phase 5C: XGBoost Classifier (`src/xgboost_model.py`)
+
+### Clinical Rationale & Regularized Gradient Boosting Architecture
+XGBoost provides second-order Taylor expansion loss approximation with simultaneous L1 (`reg_alpha=0.5`) and L2 (`reg_lambda=2.0`) regularization. Shallow base trees (`max_depth=3`) constrain model complexity, making it robust against overfitting in moderate-sized clinical cohorts ($N=3,186$).
+
+### Model Architecture & Scikit-Learn Pipeline
+- **Feature Set:** `standard_bp` (14 features: `AGE`, `TOTCHOL`, `SYSBP`, `DIABP`, `CIGPDAY`, `BMI`, `HEARTRTE`, `GLUCOSE`, `SEX`, `CURSMOKE`, `DIABETES`, `BPMEDS`, `PREVHYP`, `educ`).
+- **Continuous Transformations:** `SimpleImputer(strategy='median')` with **no feature scaling**, preserving native physiological measurement units.
+- **Categorical Transformations:** `SimpleImputer(strategy='most_frequent')`.
+- **Classification Estimator:** `XGBClassifier(n_estimators=150, max_depth=3, learning_rate=0.03, subsample=0.8, colsample_bytree=0.8, min_child_weight=3, reg_alpha=0.5, reg_lambda=2.0, scale_pos_weight=1.0, random_state=42, n_jobs=1)`.
+- **Zero-Leakage Enforcement:** Imputation parameters and tree split structures fit strictly on training data ($N = 3,186$).
+
+### Evaluation Metrics on Untouched Test Partition ($N = 797$, 74 Events)
+
+| Metric | Calculated Test Value ($\tau = 0.50$) | Operating Point ($\tau = 0.09$) | Clinical Interpretation |
+| :--- | :---: | :---: | :--- |
+| **Accuracy** | `0.9046` (90.46%) | `0.6763` (67.63%) | High overall accuracy at default cutoff; balanced screening accuracy at operating point. |
+| **Sensitivity (Recall)** | `0.0135` (1/74) | **`0.7162`** (53/74) | Catches **53 of 74** incident CVD cases within 10 years at training-CV tuned cutoff. |
+| **Specificity** | **`0.9959`** (720/723) | `0.6722` (486/723) | Eliminates virtually all false positives ($FP=3$) at default cutoff. |
+| **Precision (PPV)** | `0.2500` (1/4) | `0.1828` (53/290) | Consistent with $9.28\%$ baseline prevalence in primary prevention. |
+| **Negative Predictive Value (NPV)** | `0.9079` (90.79%) | **`0.9586`** (95.86%) | Outstanding rule-out safety: a negative prediction confers 95.9% disease-free probability. |
+| **F1-Score** | `0.0256` | **`0.2912`** | Peak F1 achieved at $\tau = 0.18$ (`0.3438`). |
+| **F2-Score** | `0.0167` | **`0.4522`** | Prioritizes screening sensitivity (recall weighted 2x over precision). |
+| **ROC-AUC** | **`0.7708`** | **`0.7708`** | Highest global discriminative ranking on this test cohort. |
+| **PR-AUC (Average Precision)** | `0.2357` | `0.2357` | Substantially exceeds random chance prevalence ($0.0928$). |
+| **Brier Score** | **`0.0779`** | **`0.0779`** | Lowest probability error ($7.55\%$ BSS vs 0.0842 null baseline). |
+| **Calibration-in-the-Large (CITL)** | **`-0.0164`** | **`-0.0164`** | Virtually zero mean bias ($\bar{p} = 9.41\%$ vs $\bar{y} = 9.28\%$, 95% CI: $[-0.2688, +0.2360]$). |
+| **Calibration Slope ($\beta$)** | **`0.9533`** | **`0.9533`** | Calibration slope near 1.0 (95% CI: $[0.65, 1.25]$ encompasses 1.0). |
+
+### Clinical Biomarker Gain Importances vs. Permutation Importance
+
+| Feature | Relative Gain | Permutation ROC-AUC Drop | Clinical Role |
+| :--- | :---: | :---: | :--- |
+| **`PREVHYP`** | `27.47%` | `+0.00181` | Chronic hypertension indicator |
+| **`SYSBP`** | `10.67%` | `+0.02213` | Systolic arterial tension |
+| **`AGE`** | `9.48%` | **`+0.08325`** | Primary chronological vascular aging factor (Rank #1 permutation) |
+| **`SEX`** | `8.09%` | **`+0.04218`** | Biological sex disparity (Rank #2 permutation) |
+| **`CIGPDAY`** | `5.65%` | **`+0.02346`** | Dose-dependent tobacco toxicity (Rank #4 permutation) |
+| **`BPMEDS`** | `5.42%` | `+0.00388` | Active antihypertensive pharmacotherapy |
+| **`DIABETES`** | `5.42%` | `-0.00005` | Baseline diabetic status |
+| **`BMI`** | `4.56%` | `+0.01710` | Metabolic adiposity index |
+| **`GLUCOSE`** | `4.53%` | `+0.00978` | Glycemic control marker |
+| **`TOTCHOL`** | `4.51%` | **`+0.02593`** | Atherogenic circulating lipid substrate (Rank #3 permutation) |
+| **`CURSMOKE`** | `4.30%` | `+0.00042` | Active smoking status |
+| **`HEARTRTE`** | `3.78%` | `+0.01020` | Resting autonomic vascular tone |
+| **`DIABP`** | `3.75%` | `+0.00625` | Peripheral vascular resistance |
+| **`educ`** | `2.39%` | `+0.00159` | Socioeconomic status |
+
+### Generated Deliverables & Visualizations
+1. Model Artifact: `models/xgboost_baseline.joblib` (275 KB)
+2. Metrics Table: `reports/xgboost_metrics.csv`
+3. Patient Predictions: `reports/xgboost_predictions.csv`
+4. Predicted Probabilities: `reports/xgboost_predicted_probabilities.csv`
+5. Feature Importance Table: `reports/xgboost_feature_importances.csv`
+6. Classification Summary: `reports/xgboost_classification_report.md` & `.txt`
+7. Diagnostic Plots:
+   - `reports/figures/fig17_xgb_confusion_matrix.png`
+   - `reports/figures/fig18_xgb_roc_curve.png`
+   - `reports/figures/fig19_xgb_precision_recall_curve.png`
+   - `reports/figures/fig20_xgb_calibration_curve.png`
+   - `reports/figures/fig21_xgb_feature_importances.png`
+
+---
+
+## 18. Phase 5 Four-Model Comprehensive Benchmark
+
+All four models evaluated on the identical held-out test cohort ($N = 797$, 74 events, $9.28\%$ prevalence) under the matched `standard_bp` (14 features) specification:
+
+### 18.1 Benchmark at Default Classification Threshold ($\tau = 0.50$)
+
+| Evaluation Metric | Phase 5A: Logistic Regression (Balanced) | Phase 5B: Random Forest Benchmark (`standard_bp`) | Phase 5C: XGBoost Baseline (`standard_bp`) | Phase 5D: Elastic Net Baseline (`standard_bp`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Operating Threshold ($\tau$)** | `0.50` | `0.50` | `0.50` | `0.50` |
+| **Accuracy** | `0.6888` | **`0.9109`** | `0.9046` | `0.9009` |
+| **Sensitivity (Recall)** | **`0.7027`** (52/74) | `0.0405` (3/74) | `0.0135` (1/74) | `0.0135` (1/74) |
+| **Specificity** | `0.6874` (497/723) | **`1.0000`** (723/723) | `0.9959` (720/723) | `0.9917` (717/723) |
+| **Precision (PPV)** | `0.1871` (52/278) | **`1.0000`** (3/3) | `0.2500` (1/4) | `0.1429` (1/7) |
+| **Negative Predictive Value (NPV)** | **`0.9576`** | `0.9106` | `0.9079` | `0.9076` |
+| **F1-Score** | **`0.2955`** | `0.0779` | `0.0256` | `0.0247` |
+| **ROC-AUC** | `0.7648` | `0.7350` | **`0.7708`** | `0.7678` |
+| **PR-AUC** | `0.2424` | **`0.2428`** | `0.2357` | `0.2414` |
+| **Brier Score** | `0.1955` | `0.0793` | **`0.0779`** | `0.0782` |
+| **Brier Skill Score ($BSS$)** | Negative | `4.08%` | **`7.55%`** | `7.21%` |
+| **Calibration-in-the-Large (CITL)**| `-2.3149` (Overest.) | `+0.0251` (Unbiased) | **`-0.0164`** (Unbiased) | `-0.0192` (Unbiased) |
+| **Calibration Slope ($\beta$)** | `0.7998` | `0.7204` | **`0.9533`** | `0.8988` |
+| **Confusion Matrix (TN/FP/FN/TP)** | 497 / 226 / 22 / 52 | 723 / 0 / 71 / 3 | 720 / 3 / 73 / 1 | 717 / 6 / 73 / 1 |
+
+### 18.2 Fair Benchmark at Training-CV Tuned Optimal F2 Research Screening Thresholds
+
+| Evaluation Metric | Phase 5A: Logistic Regression (Balanced) | Phase 5B: Random Forest Benchmark (`standard_bp`) | Phase 5C: XGBoost Baseline (`standard_bp`) | Phase 5D: Elastic Net Baseline (`standard_bp`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Training-CV Optimal F2 Threshold ($\tau_{\text{opt\_F2}}$)**| `0.45` | `0.08` | `0.09` | `0.10` |
+| **Accuracy** | `0.6424` (64.24%) | `0.6311` (63.11%) | `0.6763` (67.63%) | **`0.7001`** (70.01%) |
+| **Sensitivity (Recall)** | **`0.7432`** (55/74) | `0.7162` (53/74) | `0.7162` (53/74) | `0.7027` (52/74) |
+| **Specificity** | `0.6321` (457/723) | `0.6224` (450/723) | `0.6722` (486/723) | **`0.6999`** (506/723) |
+| **Precision (PPV)** | `0.1713` (55/321) | `0.1626` (53/326) | `0.1828` (53/290) | **`0.1933`** (52/269) |
+| **Negative Predictive Value (NPV)** | **`0.9601`** (457/476) | `0.9554` (450/471) | `0.9586` (486/507) | `0.9583` (506/528) |
+| **F1-Score** | `0.2785` | `0.2650` | `0.2912` | **`0.3032`** |
+| **F2-Score** | `0.4457` | `0.4260` | `0.4522` | **`0.4602`** |
+| **False Positive Flags (FP)** | `266` | `273` | `237` | **`217`** |
+| **Confusion Matrix (TN/FP/FN/TP)** | 457 / 266 / 19 / 55 | 450 / 273 / 21 / 53 | 486 / 237 / 21 / 53 | 506 / 217 / 22 / 52 |
+
+### 18.3 Methodological Synthesis & Research Model Comparison:
+1. **Operating Threshold Nuance & Trade-Offs (Table B):**
+   - **XGBoost vs. Random Forest (Matched Recall):** XGBoost ($\tau = 0.09$) and Random Forest ($\tau = 0.08$) achieve **exactly matched test recall** of $71.62\%$ (53/74), with XGBoost achieving higher specificity ($67.22\%$ vs. $62.24\%$) and producing 36 fewer false positives (237 vs. 273).
+   - **Logistic Regression vs. Elastic Net Trade-Off (Distinct Recall):** Logistic Regression ($\tau = 0.45$) achieves $74.32\%$ recall (55/74) with 266 false positives, whereas Elastic Net ($\tau = 0.10$) achieves $70.27\%$ recall (52/74) with 217 false positives. Elastic Net detects **3 fewer incident cases** (52 vs. 55) while producing **49 fewer false positives** (217 vs. 266). These represent different operating points on the ROC curve, not matched recall.
+   - **XGBoost vs. Elastic Net Trade-Off (Distinct Recall):** XGBoost ($\tau = 0.09$) achieves $71.62\%$ recall (53/74) with 237 false positives, whereas Elastic Net ($\tau = 0.10$) achieves $70.27\%$ recall (52/74) with 217 false positives. Elastic Net detects **one fewer incident case** (52 vs. 53) while producing **20 fewer false positives** (217 vs. 237). This reflects a distinct operating point, not matched recall.
+2. **Descriptive Nature of Discrimination Differences:** Across all four models, ROC-AUC ranges from $0.7350$ to $0.7708$, and PR-AUC ranges from $0.2357$ to $0.2428$. Because no paired bootstrap hypothesis testing was conducted on test set predictions, these observed differences are descriptive, and formal statistical significance has not been established. No model is claimed to be statistically superior or definitively superior based on these small metric differences.
+3. **Probability Calibration:** Unweighted models (XGBoost, Elastic Net, Random Forest) achieve lower Brier scores ($0.0779 - 0.0793$) and CITL point estimates near zero compared to balanced Logistic Regression ($0.1955$, CITL $=-2.3149$). Across verified benchmark models on the standard blood pressure feature set, calibration slopes are: Logistic Regression = `0.7998`, Random Forest = `0.7204`, XGBoost = `0.9533`, and Elastic Net = `0.8988`. For Elastic Net, the CITL point estimate is `-0.0192` with 95% CI `[-0.2714, 0.2330]`; the point estimate is close to zero and the interval includes zero, though the interval is wide so calibration-in-the-large remains uncertain. Elastic Net's calibration slope is `0.8988` with 95% CI `[0.61, 1.19]`, which is close to 1 and includes 1, but the wide confidence interval means calibration remains uncertain. A calibration slope does not establish probability spread across risk deciles, and this is not described as proof of perfect or excellent calibration.
+4. **Research Prototype & Governance:** CARDIO-X is an academic research prototype. Its models are not clinically validated and must not be used as diagnostic tools or direct medical decision aids. External validation is required before any clinical consideration.
+
+---
+
+## 19. Phase 5D Elastic Net Regularized Logistic Regression
+
+### 19.1 Architectural Design & Mathematical Formulation
+Elastic Net combines $L_1$ and $L_2$ penalties:
+$$\min_{\beta_0, \beta} \left\{ \frac{1}{N} \sum_{i=1}^N \mathcal{L}(y_i, \beta_0 + x_i^T \beta) + \frac{1}{C} \left[ \rho \|\beta\|_1 + \frac{1 - \rho}{2} \|\beta\|_2^2 \right] \right\}$$
+- **Preprocessor:** Continuous features imputed with median and scaled with `StandardScaler()`; categorical features imputed with mode and scaled with `StandardScaler()`. Standardizing all 14 features ensures uniform penalty scaling.
+- **Optimization:** Scikit-Learn `LogisticRegression(penalty='elasticnet', solver='saga', C=0.1, l1_ratio=0.7, max_iter=3000)`.
+
+### 19.2 Sparsity & Feature Pruning Insights
+- The $L_1$ penalty successfully recognized collinearity between `CURSMOKE` and `CIGPDAY`, driving `CURSMOKE` to **exactly `0.0000`** while retaining `CIGPDAY` ($\beta = +0.2492$).
+- The $L_2$ penalty grouped hemodynamic predictors, prioritizing `SYSBP` ($\beta = +0.3084$) while retaining a shrunk contribution for `DIABP` ($\beta = +0.0198$).
+- Top standardized log-odds risk factors: `AGE` ($+0.5470$), `SEX` ($+0.4620$), `SYSBP` ($+0.3084$), `CIGPDAY` ($+0.2492$).
+- **Model Intercept Interpretation:** $\beta_0 = -2.7516$. The intercept corresponds to a predicted risk of approximately 6.00% for a participant whose standardized predictors are all at their training-set means. This is not the overall cohort prevalence or average predicted risk.
+
+### 19.3 Deliverables Generated:
+1. Model Binary: `models/elastic_net_logistic_regression.joblib`
+2. Metrics CSV: `reports/elastic_net_metrics.csv`
+3. Predictions: `reports/elastic_net_predictions.csv`
+4. Probabilities: `reports/elastic_net_predicted_probabilities.csv`
+5. Coefficients: `reports/elastic_net_coefficients.csv`
+6. Cross-Validation Results: `reports/elastic_net_cv_results.csv`
+7. Classification Report: `reports/elastic_net_classification_report.md` & `.txt`
+8. Diagnostic Figures:
+   - `reports/figures/fig22_elastic_net_confusion_matrix.png`
+   - `reports/figures/fig23_elastic_net_roc_curve.png`
+   - `reports/figures/fig24_elastic_net_precision_recall_curve.png`
+   - `reports/figures/fig25_elastic_net_calibration_curve.png`
+   - `reports/figures/fig26_elastic_net_coefficients.png`
+
+---
+
+## 20. Phase 5E: Probability Calibration, Ensembling & Decision Curve Analysis
+
+### 20.1 Core Methodological Framework
+Phase 5E implements an end-to-end clinical validation framework:
+1. **Probability Calibration & Fully Nested Cross-Fitting:**
+   - Evaluated uncalibrated baseline probabilities against parametric Platt scaling (logistic recalibration on logit scale) and non-parametric Isotonic regression.
+   - All calibrators were fit on 5-fold cross-validated out-of-fold (OOF) predictions derived from the training partition ($N = 3{,}186$).
+   - To eliminate direct and indirect target leakage during ensemble weight optimization and stacking meta-model training, a fully nested 5x5 cross-fitting procedure (`generate_nested_outer_fold_predictions`) was executed, ensuring validation fold $V_k$ is strictly held out from inner base models, calibrators, and meta-models.
+2. **Ensemble Modeling:**
+   - Simple Average Ensemble: Equal weighting ($w = 0.25$) on Platt-calibrated base probabilities.
+   - Constrained Weighted Average Ensemble: Brier-minimized weights learned on nested outer-fold calibrated OOF predictions ($\text{EN} = 59.22\%$, $\text{XGB} = 36.80\%$, $\text{RF} = 3.98\%$, $\text{LR} = 0.00\%$).
+   - Stacking Ensemble: L2-regularized logistic regression meta-model trained on nested calibrated OOF log-odds.
+3. **Decision Curve Analysis (DCA):**
+   - Net Benefit evaluated across threshold probabilities $p_t \in [0.01, 0.35]$, focusing on the illustrative primary prevention window $p_t \in [0.05, 0.20]$.
+   - Benchmarked against Treat All and Treat None reference strategies, fully reconciling mathematically with test confusion matrices to $< 10^{-16}$.
+4. **Paired Bootstrap Uncertainty & Multiplicity Quantification ($B = 1{,}000$, seed 42):**
+   - Participant-level paired resampling on held-out test predictions ($N = 797$, $74$ events), with two-sided Monte Carlo permutation tests under both exploratory outcome-specific ($m=6$) and exploratory omnibus global ($m=18$) Holm-Bonferroni step-down correction.
+
+### 20.2 Key Results Summary ($N = 797$ Test Cohort)
+- **Calibration Remediation:** Platt scaling cured Logistic Regression's class-weight bias (Brier improved from `0.1955` to `0.0780`, CITL from `-2.3149` to `-0.0089`, ECE from `0.3042` to `0.0105`).
+- **Ensemble Discrimination:** Weighted Average Ensemble achieved $\text{ROC-AUC} = \mathbf{0.7728}$ ($95\%\text{ CI: } [0.7203, 0.8243]$), Stacking achieved $\mathbf{0.7713}$ ($95\%\text{ CI: } [0.7194, 0.8230]$). Simple Average Ensemble achieved the lowest test Brier score (`0.0774`) and a calibration slope of $\beta = 0.9853$.
+- **Statistical Significance & Permutation Testing:** Paired permutation hypothesis testing with Holm-Bonferroni multiplicity correction establishes that ensembling gains are not statistically significant vs XGBoost ($p_{\text{adj}} = 1.000$) or Elastic Net ($p_{\text{adj}} = 1.000$). Under the exploratory omnibus 18-comparison family, Random Forest's discrimination deficit ($\Delta \text{AUC} = -0.0362$, raw $p = 0.0060$) yields $p_{\text{adj}} = \mathbf{0.1079} > 0.05$, which does **not** reach statistical significance under global FWER control. It achieves nominal significance only under the post-hoc exploratory $m=6$ outcome family ($p_{\text{adj}} = 0.0360$).
+- **Clinical Efficiency & Reconciliation:** At $p_t = 0.10$, deploying XGBoost (Platt) yields Net Benefit `+0.0375` (`40.90` theoretical interventions avoided per 100 patients vs Treat All), Elastic Net (Platt) yields `+0.0357` (`39.27` avoided / 100), and Stacking yields `+0.0351` (`38.77` avoided / 100). All DCA metrics match test confusion matrices exactly to $< 10^{-16}$.
+
+### 20.3 Deliverables Generated:
+1. Calibrators & Models:
+   - `models/phase5e_calibrator_lr_platt.joblib`, `models/phase5e_calibrator_rf_platt.joblib`
+   - `models/phase5e_calibrator_xgb_platt.joblib`, `models/phase5e_calibrator_en_platt.joblib`
+   - `models/phase5e_ensemble_weighted_average.joblib`
+   - `models/phase5e_ensemble_stacking_meta_model.joblib`
+2. Numerical Reports & CSVs:
+   - `reports/phase_5e_oof_predictions.csv` ($N = 3{,}186$ OOF rows with `sample_index`)
+   - `reports/phase_5e_test_predictions.csv` ($N = 797$ test rows with `sample_index`)
+   - `reports/phase_5e_calibration_metrics.csv`
+   - `reports/phase_5e_ensemble_metrics.csv`
+   - `reports/phase_5e_dca_results.csv`
+   - `reports/phase_5e_bootstrap_comparisons.csv`
+   - Comprehensive Verification Report: `reports/phase_5e_calibration_ensembling_dca.md`
+3. Diagnostic Figures:
+   - `reports/figures/fig27_phase5e_calibration_curves_raw_vs_platt.png`
+   - `reports/figures/fig28_phase5e_isotonic_vs_platt.png`
+   - `reports/figures/fig29_phase5e_ensemble_roc_pr_curves.png`
+   - `reports/figures/fig30_phase5e_decision_curves.png`
+   - `reports/figures/fig31_phase5e_interventions_avoided.png`
+
+
 

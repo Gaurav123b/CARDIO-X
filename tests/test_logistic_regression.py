@@ -1,0 +1,232 @@
+"""
+Unit test suite for CARDIO-X Logistic Regression baseline model (Phase 5A).
+
+Validates model training, predictions, probability boundaries, evaluation metric
+correctness, artifact persistence and reloading, train/test split isolation,
+and zero target leakage.
+"""
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+# Ensure repository root is on sys.path when executed directly
+_repo_root = str(Path(__file__).resolve().parent.parent)
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+import joblib
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.pipeline import Pipeline
+
+from src.logistic_regression import (
+    build_logistic_regression_pipeline,
+    evaluate_classification_model,
+    run_phase_5a_experiment,
+    save_artifacts,
+)
+from src.preprocessing import (
+    build_primary_prevention_cohort,
+    extract_feature_sets,
+    split_dataset,
+)
+
+
+class TestLogisticRegressionBaseline(unittest.TestCase):
+    """Test suite verifying Phase 5A Logistic Regression baseline implementation."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Load Framingham dataset and prepare training/testing partitions once."""
+        cls.data_path = Path("data/FraminghamDataset.csv")
+        cls.has_data = cls.data_path.is_file()
+        if cls.has_data:
+            cls.raw_df = pd.read_csv(cls.data_path)
+            cls.evaluable_df, cls.audit = build_primary_prevention_cohort(cls.raw_df, return_audit=True)
+            cls.feature_sets, cls.y = extract_feature_sets(cls.evaluable_df)
+            cls.X_std = cls.feature_sets["standard_bp"]
+            cls.X_train, cls.X_test, cls.y_train, cls.y_test = split_dataset(
+                cls.X_std, cls.y, test_size=0.20, random_state=42
+            )
+
+    def setUp(self):
+        """Skip if dataset not present."""
+        if not self.has_data:
+            self.skipTest("FraminghamDataset.csv not found.")
+
+    def test_pipeline_construction_and_training(self):
+        """Verify pipeline construction and successful fit without errors."""
+        pipeline = build_logistic_regression_pipeline(
+            feature_set="standard_bp",
+            class_weight="balanced",
+            random_state=42,
+        )
+        self.assertIsInstance(pipeline, Pipeline)
+        self.assertIn("preprocessor", pipeline.named_steps)
+        self.assertIn("classifier", pipeline.named_steps)
+
+        # Fit on training partition
+        pipeline.fit(self.X_train, self.y_train)
+        self.assertTrue(hasattr(pipeline.named_steps["classifier"], "classes_"))
+        np.testing.assert_array_equal(pipeline.named_steps["classifier"].classes_, np.array([0, 1]))
+
+    def test_predictions_valid_binary_labels(self):
+        """Verify predictions contain valid binary classes and match test partition length."""
+        pipeline = build_logistic_regression_pipeline(random_state=42)
+        pipeline.fit(self.X_train, self.y_train)
+
+        y_pred = pipeline.predict(self.X_test)
+        self.assertEqual(len(y_pred), len(self.y_test))
+        self.assertEqual(len(y_pred), 797)
+        self.assertTrue(set(np.unique(y_pred)).issubset({0, 1}))
+
+    def test_predicted_probabilities_bounds_and_normalization(self):
+        """Verify probabilities are strictly bounded within [0, 1] and sum to 1.0."""
+        pipeline = build_logistic_regression_pipeline(random_state=42)
+        pipeline.fit(self.X_train, self.y_train)
+
+        y_proba = pipeline.predict_proba(self.X_test)
+        self.assertEqual(y_proba.shape, (len(self.y_test), 2))
+
+        # Check interval [0, 1]
+        self.assertTrue(np.all(y_proba >= 0.0))
+        self.assertTrue(np.all(y_proba <= 1.0))
+
+        # Check normalization (row sums == 1.0)
+        row_sums = np.sum(y_proba, axis=1)
+        np.testing.assert_allclose(row_sums, np.ones(len(self.y_test)), rtol=1e-5)
+
+    def test_evaluation_metrics_calculation(self):
+        """Verify calculation of all discrimination, accuracy, and calibration metrics."""
+        pipeline = build_logistic_regression_pipeline(random_state=42)
+        pipeline.fit(self.X_train, self.y_train)
+
+        results = evaluate_classification_model(pipeline, self.X_test, self.y_test)
+
+        # Check presence and types
+        required_metrics = [
+            "accuracy", "precision", "recall", "specificity", "f1_score",
+            "npv", "roc_auc", "pr_auc", "brier_score",
+            "true_negatives", "false_positives", "false_negatives", "true_positives"
+        ]
+        for m in required_metrics:
+            self.assertIn(m, results, f"Missing metric: {m}")
+            self.assertFalse(np.isnan(results[m]), f"Metric {m} is NaN")
+
+        # Range checks
+        self.assertTrue(0.0 <= results["accuracy"] <= 1.0)
+        self.assertTrue(0.0 <= results["precision"] <= 1.0)
+        self.assertTrue(0.0 <= results["recall"] <= 1.0)
+        self.assertTrue(0.0 <= results["f1_score"] <= 1.0)
+        self.assertTrue(0.5 <= results["roc_auc"] <= 1.0)  # Must be superior to random guess
+        self.assertTrue(0.0 <= results["pr_auc"] <= 1.0)
+        self.assertTrue(0.0 <= results["brier_score"] <= 1.0)
+
+        # Confusion matrix sum identity
+        cm_sum = (
+            results["true_negatives"] + results["false_positives"] +
+            results["false_negatives"] + results["true_positives"]
+        )
+        self.assertEqual(cm_sum, len(self.y_test))
+        self.assertEqual(cm_sum, 797)
+
+    def test_saved_model_persistence_and_reloading(self):
+        """Verify model serialization via Joblib and identical reload predictions."""
+        pipeline = build_logistic_regression_pipeline(random_state=42)
+        pipeline.fit(self.X_train, self.y_train)
+
+        orig_preds = pipeline.predict(self.X_test)
+        orig_probs = pipeline.predict_proba(self.X_test)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            model_file = Path(tmpdir) / "test_lr_model.joblib"
+            joblib.dump(pipeline, model_file)
+            self.assertTrue(model_file.is_file())
+
+            # Reload model
+            reloaded_pipeline = joblib.load(model_file)
+            reloaded_preds = reloaded_pipeline.predict(self.X_test)
+            reloaded_probs = reloaded_pipeline.predict_proba(self.X_test)
+
+            np.testing.assert_array_equal(orig_preds, reloaded_preds)
+            np.testing.assert_allclose(orig_probs, reloaded_probs, rtol=1e-5)
+
+    def test_train_test_split_integrity(self):
+        """Verify participant-level split counts, stratification, and zero index overlap."""
+        self.assertEqual(len(self.X_train), 3186)
+        self.assertEqual(len(self.X_test), 797)
+        self.assertEqual(len(self.X_train) + len(self.X_test), 3983)
+
+        # Stratification counts
+        self.assertEqual(int(self.y_train.sum()), 295)
+        self.assertEqual(int(self.y_test.sum()), 74)
+
+        # Zero index overlap
+        overlap = set(self.X_train.index).intersection(set(self.X_test.index))
+        self.assertEqual(len(overlap), 0)
+
+    def test_zero_target_leakage_in_predictors(self):
+        """Verify that no prospective outcome, time, or participant identifier leaks into predictors."""
+        forbidden_substrings = [
+            "TIME", "PERIOD", "DEATH", "STROKE", "CVD", "CHD", "ANGINA", "HOSPMI", "MI_", "RANDID"
+        ]
+        for col in self.X_train.columns:
+            for forbidden in forbidden_substrings:
+                self.assertNotIn(
+                    forbidden,
+                    col,
+                    f"Leakage detected: feature '{col}' matches forbidden pattern '{forbidden}'"
+                )
+
+    def test_artifacts_and_figures_generated_cleanly(self):
+        """Verify that run_phase_5a_experiment produces valid deliverables on disk."""
+        output = run_phase_5a_experiment()
+        self.assertEqual(output["status"], "success")
+
+        # Verify saved joblib model exists
+        model_path = Path("models/logistic_regression_baseline.joblib")
+        self.assertTrue(model_path.is_file())
+        self.assertGreater(model_path.stat().st_size, 1000)
+
+        # Verify metrics CSV exists
+        metrics_csv = Path("reports/logistic_regression_metrics.csv")
+        self.assertTrue(metrics_csv.is_file())
+        df_metrics = pd.read_csv(metrics_csv)
+        self.assertEqual(len(df_metrics), 1)
+        self.assertIn("ROC_AUC", df_metrics.columns)
+        self.assertIn("Sensitivity_Recall", df_metrics.columns)
+
+        # Verify prediction tables
+        pred_csv = Path("reports/logistic_regression_predictions.csv")
+        prob_csv = Path("reports/logistic_regression_predicted_probabilities.csv")
+        self.assertTrue(pred_csv.is_file())
+        self.assertTrue(prob_csv.is_file())
+        df_pred = pd.read_csv(pred_csv)
+        self.assertEqual(len(df_pred), 797)
+
+        # Verify classification reports
+        self.assertTrue(Path("reports/logistic_regression_classification_report.txt").is_file())
+        self.assertTrue(Path("reports/logistic_regression_classification_report.md").is_file())
+
+        # Verify all 4 diagnostic plots exist and are valid non-empty PNGs
+        expected_plots = [
+            "reports/figures/fig08_lr_confusion_matrix.png",
+            "reports/figures/fig09_lr_roc_curve.png",
+            "reports/figures/fig10_lr_precision_recall_curve.png",
+            "reports/figures/fig11_lr_calibration_curve.png",
+        ]
+        for plot_path in expected_plots:
+            p = Path(plot_path)
+            self.assertTrue(p.is_file(), f"Missing plot: {plot_path}")
+            self.assertGreater(p.stat().st_size, 10000, f"Plot unexpectedly small: {plot_path}")
+            with open(p, "rb") as f:
+                header = f.read(8)
+                self.assertEqual(header, b"\x89PNG\r\n\x1a\n", f"Invalid PNG magic bytes: {plot_path}")
+
+
+if __name__ == "__main__":
+    unittest.main()
